@@ -30,7 +30,7 @@ Top level (the current tools):
 ## aseg_surface_script.sh
 
 Uses an aseg in **FreeSurfer label space** and a T1 image to recompute the surfaces, reusing FreeSurfer 7.4.1 intermediate files.
-The ribbon (labels 2, 3, 41, 42) is derived automatically from the aseg. The script writes a log `report.sh` and an `outputs/` folder
+The ribbon (labels 2, 3, 41, 42) is derived automatically from the aseg. The fill that feeds `?h.orig` leaves out brainstem (16) and 4th ventricle (15) and splits the midline labels (CC 251-255, 3rd ventricle) by a midsagittal plane fitted to them, so the aseg must contain enough CC / 3rd-ventricle voxels (the script stops otherwise). The script writes a log `report.sh` and an `outputs/` folder
 inside `$SUBJECTS_DIR/<subjid>/`.
 
 ### Prerequisites

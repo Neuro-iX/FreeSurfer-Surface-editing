@@ -447,39 +447,26 @@ script_create_filled()
 cat > $O/create_filled.py <<'EOF'
 #!/usr/bin/env python3
 """
-create_filled.py — build a per-hemisphere filled.mgz equivalent.
+create_filled.py (variant v1b, T9, 2026-11-12) - per-hemisphere filled volume.
 
-Merges WM (from ribbon) with subcortical structures from aseg.presurf,
-excluding labels that must NOT be part of the white surface:
-  - background / WM / GM ribbon labels (0, 2, 3, 41, 42)
-  - cerebellum WM/GM              (7, 8, 46, 47)
-  - inf-lat-vent, hippocampus, amygdala (5, 17, 18, 44, 53, 54)
-
-Each hemisphere's fill gets ONLY its own side's subcortical labels (fixes the
-earlier bug where both hemispheres received every subcortical label, so
-lh.orig and rh.orig each wrapped the other side's deep structures and the two
-surfaces interpenetrated instead of meeting at the medial wall):
-  - left-only labels  -> lh fill:  4 10 11 12 13 26 28 30 31
-  - right-only labels -> rh fill:  43 49 50 51 52 58 60 62 63
-  - midline / unlateralized labels (brainstem, 3rd/4th ventricle, CSF, CC
-    251-255, WM-hypointensities, optic chiasm, ...) are split voxel by voxel:
-    each goes to the hemisphere whose lateralized labels (aseg + ribbon) are
-    NEAREST, so the two fills are disjoint and tile the midline.
+Differences from the version of 2026-10-01 (everything else identical):
+  - brainstem (16) and 4th ventricle (15) are NEVER put in a cerebral fill (they were sent to the nearest hemisphere,
+    so the white surface wrapped the brainstem); VentralDC (28/60) stays in its side's fill.
+  - the remaining unlateralized labels (CC 251-255, 3rd ventricle, ...) are split by the midsagittal PLANE, fitted
+    to the CC (251-255) and 3rd-ventricle (14) voxels (smallest-variance axis, scanner RAS), not by nearest label.
+  - each fill is clipped to its own side of the plane, so the two white surfaces meet on one vertical plane.
+Raises if there are too few CC / 3rd-ventricle voxels to fit the plane.
 
 Usage: create_filled.py <ribbon> <aseg_presurf> <output> --wm-label <2|41>
 """
 import argparse
 import numpy as np
 import nibabel as nib
-from scipy import ndimage as ndi
 
-SKIP = frozenset([0, 2, 3, 41, 42, 7, 8, 46, 47, 5, 17, 18, 44, 53, 54])
-# Subcortical labels kept in the fill, by side.
+SKIP = frozenset([0, 2, 3, 41, 42, 7, 8, 46, 47, 5, 17, 18, 44, 53, 54, 15, 16])
 LEFT_SUBC  = frozenset([4, 10, 11, 12, 13, 26, 28, 30, 31])
 RIGHT_SUBC = frozenset([43, 49, 50, 51, 52, 58, 60, 62, 63])
-# Every label with a known side (incl. the skipped ones): seeds for the midline split.
-LEFT_ALL   = LEFT_SUBC  | frozenset([2, 3, 5, 7, 8, 17, 18])
-RIGHT_ALL  = RIGHT_SUBC | frozenset([41, 42, 44, 46, 47, 53, 54])
+PLANE_LABELS = [251, 252, 253, 254, 255, 14]
 
 parser = argparse.ArgumentParser()
 parser.add_argument("ribbon")
@@ -493,36 +480,32 @@ is_left = args.wm_label == 2
 
 ribbon_img = nib.load(args.ribbon)
 aseg_img   = nib.load(args.aseg_presurf)
-
 ribbon = np.asarray(ribbon_img.dataobj, dtype=np.int32)
 aseg   = np.asarray(aseg_img.dataobj,   dtype=np.int32)
 
-filled = np.zeros_like(ribbon)
-filled[ribbon == args.wm_label] = args.wm_label
+# midsagittal plane (mm, scanner RAS): normal = smallest-variance axis of the CC + 3rd-ventricle voxels, oriented towards the left WM
+idx = np.argwhere(np.isin(aseg, PLANE_LABELS))
+if len(idx) < 200:
+    raise SystemExit(f"only {len(idx)} voxels of labels {PLANE_LABELS}: cannot fit the midsagittal plane")
+pts = nib.affines.apply_affine(aseg_img.affine, idx)
+centre = pts.mean(0)
+normal = np.linalg.eigh(np.cov((pts - centre).T))[1][:, 0]
+left_wm = np.argwhere(ribbon == 2)[::50]
+if normal @ (nib.affines.apply_affine(aseg_img.affine, left_wm).mean(0) - centre) < 0:
+    normal = -normal
+grid = np.indices(aseg.shape).reshape(3, -1).T
+dist = ((nib.affines.apply_affine(aseg_img.affine, grid) - centre) @ normal).reshape(aseg.shape)
+side = dist > 0 if is_left else dist <= 0
 
 own_subc = LEFT_SUBC if is_left else RIGHT_SUBC
-own_mask = np.isin(aseg, list(own_subc))
-
 midline = ~np.isin(aseg, list(SKIP | LEFT_SUBC | RIGHT_SUBC)) & (aseg != 0)
-seed_l = np.isin(aseg, list(LEFT_ALL))  | np.isin(ribbon, [2, 3])
-seed_r = np.isin(aseg, list(RIGHT_ALL)) | np.isin(ribbon, [41, 42])
-both = seed_l & seed_r
-seed_l &= ~both
-seed_r &= ~both
-n_mid_own = 0
-if midline.any():
-    # index of the nearest lateralized voxel, for every voxel of the volume
-    idx = ndi.distance_transform_edt(~(seed_l | seed_r), return_distances=False, return_indices=True)
-    nearest_is_left = seed_l[tuple(idx[:, midline])]
-    mid_own = np.zeros_like(midline)
-    mid_own[midline] = nearest_is_left if is_left else ~nearest_is_left
-    n_mid_own = int(mid_own.sum())
-    own_mask |= mid_own
+fill = (ribbon == args.wm_label) | np.isin(aseg, list(own_subc)) | midline
+fill &= side
 
-filled[own_mask] = args.wm_label
-
+filled = np.zeros_like(ribbon)
+filled[fill] = args.wm_label
 nib.save(nib.Nifti1Image(filled.astype(np.int32), ribbon_img.affine), args.output)
-print(f"Saved: {args.output}  (wm_label={args.wm_label}, subcortical voxels merged: {int(own_mask.sum())}, of which midline-split: {n_mid_own})")
+print(f"Saved: {args.output}  (wm_label={args.wm_label}, fill voxels: {int(fill.sum())}, plane normal {np.round(normal, 4)})")
 EOF
 }
 
