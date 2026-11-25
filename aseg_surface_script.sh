@@ -234,6 +234,7 @@ fi
 script_nifti_padding
 script_extract_labels
 script_create_filled
+script_fill_as_brain
 script_brain_finalsurfs_edit
 script_remap_labels
 script_expert_file
@@ -506,6 +507,27 @@ filled = np.zeros_like(ribbon)
 filled[fill] = args.wm_label
 nib.save(nib.Nifti1Image(filled.astype(np.int32), ribbon_img.affine), args.output)
 print(f"Saved: {args.output}  (wm_label={args.wm_label}, fill voxels: {int(fill.sum())}, plane normal {np.round(normal, 4)})")
+EOF
+}
+
+script_fill_as_brain()
+{
+cat > $O/fill_as_brain.py <<'EOF'
+#!/usr/bin/env python3
+"""
+fill_as_brain.py (2026-11-24) - intensity volume for mris_fix_topology made from the fill only: 110 inside the fill, 0 elsewhere.
+mris_fix_topology scores its candidate patches against this volume, so the corrected surface follows the segmentation (fill) and not the T1.
+Usage: fill_as_brain.py <fill> <reference volume (grid and header)> <output>
+"""
+import sys
+import numpy as np
+import nibabel as nib
+
+fill, ref, out = sys.argv[1:4]
+ref_img = nib.load(ref)
+v = np.where(np.asarray(nib.load(fill).dataobj) > 0, 110, 0).astype(np.uint8)
+nib.save(nib.MGHImage(v, ref_img.affine, ref_img.header), out)
+print(f"Saved: {out}  (fill voxels: {int((v > 0).sum())})")
 EOF
 }
 
@@ -887,8 +909,12 @@ do
     cmd "${H[$i]} Copy $BRAIN_FS for mris_fix_topology" \
     "if [ ! -f $BRAIN ]; then cp $BRAIN_FS $BRAIN; fi"
 
+    # mris_fix_topology reads brain.mgz as its intensity volume: it gets the fill (110 / 0) instead of the T1, then brain.mgz is put back
+    cmd "${H[$i]} Fill as intensity volume for mris_fix_topology" \
+    "cp $BRAIN $O/mri/brain.t1.mgz; python $O/fill_as_brain.py ${FILLED[$i]} $O/mri/brain.t1.mgz $BRAIN"
+
     cmd "${H[$i]} Fix topology" \
-    "mris_fix_topology -mgz -sphere qsphere.nofix -inflated inflated.nofix -orig orig.nofix -out orig.premesh -ga -seed 1234 $SUBJID/$OUTPUT_FOLDER ${H[$i]}"
+    "mris_fix_topology -mgz -sphere qsphere.nofix -inflated inflated.nofix -orig orig.nofix -out orig.premesh -ga -seed 1234 $SUBJID/$OUTPUT_FOLDER ${H[$i]}; rc=\$?; cp $O/mri/brain.t1.mgz $BRAIN; (exit \$rc)"
 
     cmd "${H[$i]} Fix orig.premesh header" \
     "mris_copy_header ${ORIG_PREMESH[$i]} ${ORIG_NOFIX[$i]} ${ORIG_PREMESH[$i]}"
