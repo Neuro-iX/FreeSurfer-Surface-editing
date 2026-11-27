@@ -1134,24 +1134,35 @@ fi
 #################
 if ((TAG<=11))
 then
+# aparc.a2009s, aparc.DKTatlas and wmparc hold both hemispheres: one call each (arguments built for the requested hemispheres), not one per hemisphere
+A2009S_ARGS=""; DKT_ARGS=""; WMPARC_ARGS=""
 for (( i=0; i<2; i++ ));
 do
     if ((HEMI>=0 && HEMI!=i)); then continue; fi
+    SURF_ARGS="--${H[$i]}-cortex-mask ${CORTEX_LABEL[$i]} --${H[$i]}-white ${ORIG[$i]} --${H[$i]}-pial ${RIBBON_EDIT_PIAL[$i]}"
+    A2009S_ARGS="$A2009S_ARGS --${H[$i]}-annot ${APARC_A2009S_ANNOT[$i]} $((11100 + 1000 * i)) $SURF_ARGS"
+    DKT_ARGS="$DKT_ARGS --${H[$i]}-annot ${DKT_APARC_ANNOT[$i]} $((1000 + 1000 * i)) $SURF_ARGS"
+    WMPARC_ARGS="$WMPARC_ARGS --${H[$i]}-annot ${APARC_ANNOT[$i]} $((3000 + 1000 * i)) $SURF_ARGS"
+done
 
-    cmd "${H[$i]} aparc.a2009s" \
-    "mri_surf2volseg --o $APARC_A2009S_ASEG --label-cortex --i $ASEG_OUT --threads 4 --${H[$i]}-annot ${APARC_A2009S_ANNOT[$i]} 11100 --${H[$i]}-cortex-mask ${CORTEX_LABEL[$i]} --${H[$i]}-white ${ORIG[$i]} --${H[$i]}-pial ${RIBBON_EDIT_PIAL[$i]} --${H[$((1-i))]}-annot ${APARC_A2009S_ANNOT[$((1-i))]} 12100 --${H[$((1-i))]}-cortex-mask ${CORTEX_LABEL[$((1-i))]} --${H[$((1-i))]}-white ${ORIG[$((1-i))]} --${H[$((1-i))]}-pial ${RIBBON_EDIT_PIAL[$((1-i))]}"
+cmd "aparc.a2009s (lh 11100, rh 12100)" \
+"mri_surf2volseg --o $APARC_A2009S_ASEG --label-cortex --i $ASEG_OUT --threads 4 $A2009S_ARGS"
 
-    cmd "${H[$i]} aparc.DKTatlas" \
-    "mri_surf2volseg --o $APARC_DKT_ATLAS_ASEG --label-cortex --i $ASEG_OUT --threads 4 --${H[$i]}-annot ${DKT_APARC_ANNOT[$i]} 1000 --${H[$i]}-cortex-mask ${CORTEX_LABEL[$i]} --${H[$i]}-white ${ORIG[$i]} --${H[$i]}-pial ${RIBBON_EDIT_PIAL[$i]} --${H[$((1-i))]}-annot ${APARC_A2009S_ANNOT[$((1-i))]} 2000 --${H[$((1-i))]}-cortex-mask ${CORTEX_LABEL[$((1-i))]} --${H[$((1-i))]}-white ${ORIG[$((1-i))]} --${H[$((1-i))]}-pial ${RIBBON_EDIT_PIAL[$((1-i))]}"
+cmd "aparc.DKTatlas (lh 1000, rh 2000)" \
+"mri_surf2volseg --o $APARC_DKT_ATLAS_ASEG --label-cortex --i $ASEG_OUT --threads 4 $DKT_ARGS"
 
-    cmd "${H[$i]} WMParc" \
-    "mri_surf2volseg --o $WMPARC --label-wm --i $APARC_PLUS_ASEG --threads 4 --${H[$i]}-annot ${APARC_ANNOT[$i]} 3000 --${H[$i]}-cortex-mask ${CORTEX_LABEL[$i]} --${H[$i]}-white ${ORIG[$i]} --${H[$i]}-pial ${RIBBON_EDIT_PIAL[$i]} --${H[$((1-i))]}-annot ${APARC_A2009S_ANNOT[$((1-i))]} 4000 --${H[$((1-i))]}-cortex-mask ${CORTEX_LABEL[$((1-i))]} --${H[$((1-i))]}-white ${ORIG[$((1-i))]} --${H[$((1-i))]}-pial ${RIBBON_EDIT_PIAL[$((1-i))]}"
+cmd "WMParc (lh 3000, rh 4000)" \
+"mri_surf2volseg --o $WMPARC --label-wm --i $APARC_PLUS_ASEG --threads 4 $WMPARC_ARGS"
 
-    cmd "${H[$i]} Copy talairach.xfm" \
-    "cp $TALAIRACH_XFM_FS $TALAIRACH_XFM"
+cmd "Copy talairach.xfm" \
+"cp $TALAIRACH_XFM_FS $TALAIRACH_XFM"
 
-    cmd "${H[$i]} WMParc stats" \
-    "mri_segstats --seed 1234 --seg $WMPARC --sum $WMPARC_STATS --pv $NORM_FS --excludeid 0 --brainmask $BRAIN_FINALSURFS_FS --in $NORM_FS --in-intensity-name norm --in-intensity-units MR --subject $SUBJID/$OUTPUT_FOLDER --surf-wm-vol --ctab $WMPARC_STATS_LUT --etiv"
+cmd "WMParc stats" \
+"mri_segstats --seed 1234 --seg $WMPARC --sum $WMPARC_STATS --pv $NORM_FS --excludeid 0 --brainmask $BRAIN_FINALSURFS_FS --in $NORM_FS --in-intensity-name norm --in-intensity-units MR --subject $SUBJID/$OUTPUT_FOLDER --surf-wm-vol --ctab $WMPARC_STATS_LUT --etiv"
+
+for (( i=0; i<2; i++ ));
+do
+    if ((HEMI>=0 && HEMI!=i)); then continue; fi
 
     cmd "${H[$i]} Change SUBJID" \
     "export SUBJID=$SUBJID/$OUTPUT_FOLDER"
