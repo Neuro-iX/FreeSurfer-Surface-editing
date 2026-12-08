@@ -8,7 +8,7 @@ Help ()
 builtin echo "
 AUTHOR: Benoît Verreman
 
-LAST UPDATE: 2026-06-24
+LAST UPDATE: 2026-12-08 (cortex labels from aseg.presurf instead of aseg.presurf_wo_subc, TAG 6)
 
 DESCRIPTION:
 Use a ground truth aseg (in FreeSurfer label space) and a T1 image to recompute pial surface,
@@ -999,11 +999,22 @@ do
         "sed -i'' -e 's/^pial_border_low[^/n]*/pial_border_low $PIAL_BORDER_LOW/' ${AUTODET_NEW_GW_STATS[$i]}"
     fi
 
-    cmd "${H[$i]} cortex label (excl. subcortical)" \
-    "mri_label2label --label-cortex ${ORIG[$i]} $ASEG_PRESURF_WO_SUBC 0 ${CORTEX_LABEL[$i]}"
+    # 2026-12-08: the cortex labels are computed from the UNCONVERTED aseg.presurf, not from ASEG_PRESURF_WO_SUBC
+    # (idea and first version: Jarrett Rushmore, aseg_surface_script_rjr.sh).
+    # mri_label2label --label-cortex (MRIScortexLabelDECC, FreeSurfer 7.4.1) marks a surface vertex as NON-cortex when the aseg sampled
+    # 0-2 mm along its normal is lateral ventricle, 3rd ventricle, caudate, pallidum, thalamus, VentralDC, brainstem or CC (and hippocampus /
+    # amygdala when the flag is 0), then keeps only the LARGEST non-cortex segment; every smaller segment is turned back to cortex, and
+    # vertices outside the label are frozen on the white surface (white = pial) in the pial step.
+    # In ASEG_PRESURF_WO_SUBC these deep structures are WM, so they give no non-cortex vertex: VentralDC (and the thalamus / ventricle) must be
+    # present in the volume used here because the brainstem can be about 2 mm away from the HA complex, and without the VentralDC the
+    # non-cortex vertices of the HA are separated from the medial wall by a gap of cortex label. The HA patch is then a separate, smaller
+    # segment, it is reverted to cortex and the pial is not pinned over hippocampus / amygdala (101107 lh, 113922; DESIGN.md O20).
+    # ASEG_PRESURF_WO_SUBC stays the --seg volume of the pial placement below.
+    cmd "${H[$i]} cortex label (excl. subcortical; from aseg.presurf)" \
+    "mri_label2label --label-cortex ${ORIG[$i]} $ASEG_PRESURF 0 ${CORTEX_LABEL[$i]}"
 
-    cmd "${H[$i]} cortex+hipamyg label" \
-    "mri_label2label --label-cortex ${ORIG[$i]} $ASEG_PRESURF_WO_SUBC 1 ${CORTEX_HIPAMYG_LABEL[$i]}"
+    cmd "${H[$i]} cortex+hipamyg label (from aseg.presurf)" \
+    "mri_label2label --label-cortex ${ORIG[$i]} $ASEG_PRESURF 1 ${CORTEX_HIPAMYG_LABEL[$i]}"
 
     cmd "${H[$i]} Sphere" \
     "mris_sphere -seed 1234 ${INFLATED[$i]} ${SPHERE[$i]}"
